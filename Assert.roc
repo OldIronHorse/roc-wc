@@ -18,7 +18,7 @@ Assert := {}.{
         if b
             True
         else {
-            dbg "Expected False"
+            dbg "Expected True"
             False
         }
 }
