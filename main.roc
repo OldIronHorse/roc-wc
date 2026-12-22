@@ -24,9 +24,30 @@ import tabulate.Table
 import sfmt.Fmt
 import Assert
 
-WordCountConfig : {
+WordCountConfig := {
     words: Bool,
+    bytes: Bool,
+    chars: Bool,
+    lines: Bool,
+    max_line_length: Bool,
     files: List(Str),
+}.{
+    show = |this|
+        if (this.words
+                or this.bytes
+                or this.chars
+                or this.lines
+                or this.max_line_length).not()
+            [Lines, Words, Chars]
+        else
+            [
+                (this.lines, Lines),
+                (this.words, Words),
+                (this.chars, Chars),
+                (this.bytes, Bytes),
+                (this.max_line_length, MaxLineLength),
+            ].keep_if(|(f, _)| f)
+                .map(|(_, f)| f)
 }
 
 main! = |args| {
@@ -50,31 +71,57 @@ Counts := {
     lines: U64 ?? 0,
     words: U64 ?? 0,
     chars: U64 ?? 0,
+    bytes: U64 ?? 0,
+    max_line_length: U64 ?? 0,
 }
 
 display : List(Counts), WordCountConfig -> List(Str)
-display = |counts, _config| {
+display = |counts, config| {
     totals = if counts.len() > 1
         [counts.fold(
             Counts.{ file: "total" },
-            |total, { lines, words, chars, .. }|
+            |total, { lines, words, chars, bytes, max_line_length, .. }|
                 { ..total,
                     lines: total.lines + lines,
                     words: total.words + words,
                     chars: total.chars + chars,
+                    bytes: total.bytes + bytes,
+                    max_line_length: total.max_line_length.max(max_line_length),
                 }
         )] else []
     out = counts.fold(
         [],
         |o, count| o.append(count)
     ).concat(totals)
+    cols = [].concat(
+        if config.show().contains(Lines)
+            [Table.column("", Fmt.int |> Fmt.map(|r| r.lines), { align: Right })]
+        else
+            []
+    ).concat(
+        if config.show().contains(Words)
+            [Table.column("", Fmt.int |> Fmt.map(|r| r.words), { align: Right })]
+        else
+            []
+    ).concat(
+        if config.show().contains(Chars)
+            [Table.column("", Fmt.int |> Fmt.map(|r| r.chars), { align: Right })]
+        else
+            []
+    ).concat(
+        if config.show().contains(Bytes)
+            [Table.column("", Fmt.int |> Fmt.map(|r| r.bytes), { align: Right })]
+        else
+            []
+    ).concat(
+        if config.show().contains(MaxLineLength)
+            [Table.column("", Fmt.int |> Fmt.map(|r| r.max_line_length), { align: Right })]
+        else
+            []
+    ).append(Table.column("", Fmt.str |> Fmt.map(|r| r.file), {}))
     Table.plain({})
-        .with_columns([
-            Table.column("", Fmt.int |> Fmt.map(|r| r.lines), { align: Right }),
-            Table.column("", Fmt.int |> Fmt.map(|r| r.words), { align: Right }),
-            Table.column("", Fmt.int |> Fmt.map(|r| r.chars), { align: Right }),
-            Table.column("", Fmt.str |> Fmt.map(|r| r.file), {}),
-        ]).format(out)
+        .with_columns(cols)
+        .format(out)
 }
 
 process! : WordCountConfig => Try(List(Counts), _)
@@ -99,6 +146,9 @@ process! = |config| {
                                             .collect()
                                             |> List.len()
                                         + 1 # newline
+                                    bytes: acc.bytes + l.to_utf8().len() + 1,
+                                    max_line_length: acc.max_line_length.max(
+                                        List.len(Scalar.iter(l).collect())),
                                 }
                             })
                     )?
@@ -145,9 +195,29 @@ cli_parser =
                     long: "words",
                     help: "Display word count.",
                 }),
+                bytes: Opt.flag({
+                    short: "c",
+                    long: "bytes",
+                    help: "Display byte count.",
+                }),
+                chars: Opt.flag({
+                    short: "m",
+                    long: "chars",
+                    help: "Display character count.",
+                }),
+                lines: Opt.flag({
+                    short: "l",
+                    long: "lines",
+                    help: "Display line count.",
+                }),
+                max_line_length: Opt.flag({
+                    short: "L",
+                    long: "max-line-length",
+                    help: "Display the maximum line length.",
+                }),
                 files: Param.str_list({
                     name: "files",
-                    help: "The files to process",
+                    help: "The files to process. -- or omit to read from stdin.",
                 }),
             }.Cli,
             {
