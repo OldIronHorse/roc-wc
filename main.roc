@@ -126,6 +126,23 @@ display = |counts, config| {
 
 process! : WordCountConfig => Try(List(Counts), _)
 process! = |config| {
+    counters = [
+        (Lines, count_lines),
+        (Words, count_words),
+        (Chars, count_chars),
+        (Bytes, count_bytes),
+        (MaxLineLength, max_line_length),
+    ].keep_if(|(f, _)| config.show().contains(f))
+        .map(|(_, fn)| fn)
+
+    do_stream! = |lines, name|
+        fold_try!(
+            lines,
+            Counts.{ file: name },
+            |acc, line|
+                line.map_ok(|l| counters.fold(acc, |a, c| c(a, l)))
+        )
+
     do_files! : List(Str), List(Counts)=> Try(List(Counts), _)
     do_files! = |files, counts|
         match files {
@@ -134,48 +151,13 @@ process! = |config| {
                 count = Path.from_quote(file)?
                     |> File.open_reader!()?
                     .lines()
-                    |> fold_try!(
-                        Counts.{ file },
-                        |acc, line|
-                            line.map_ok(|l| {
-                                { ..acc,
-                                    lines: acc.lines + 1,
-                                    words: acc.words + word_count(l),
-                                    chars: acc.chars
-                                        + Scalar.iter(l)
-                                            .collect()
-                                            |> List.len()
-                                        + 1 # newline
-                                    bytes: acc.bytes + l.to_utf8().len() + 1,
-                                    max_line_length: acc.max_line_length.max(
-                                        List.len(Scalar.iter(l).collect())),
-                                }
-                            })
-                    )?
+                    |> do_stream!(file)?
                 do_files!(rest, counts.append(count))
             }
         }
 
-    do_stream! = |lines, name|
-        fold_try!(
-            lines,
-            Counts.{ file: name },
-            |acc, line|
-                line.map_ok(|l| {
-                    { ..acc,
-                        lines: acc.lines + 1,
-                        words: acc.words + word_count(l),
-                        chars: acc.chars
-                            + Scalar.iter(l)
-                                .collect()
-                                |> List.len()
-                            + 1 # newline
-                    }
-                })
-        ).map_ok(List.single)
-
     if config.files.is_empty()
-        do_stream!(Stdin.lines(), "")
+        do_stream!(Stdin.lines(), "").map_ok(List.single)
     else
         do_files!(config.files, [])
 }
@@ -253,6 +235,38 @@ word_count = |text|
                 }
         ).count
 
+count_lines : Counts, Str -> Counts
+count_lines = |counts, _|
+    { ..counts, lines: counts.lines + 1 }
+
+count_words : Counts, Str -> Counts
+count_words = |counts, line|
+    { ..counts, words: counts.words + word_count(line) }
+
+count_chars : Counts, Str -> Counts
+count_chars = |counts, line|
+    { ..counts,
+        chars: counts.chars
+            + Scalar.iter(line)
+                .collect()
+                |> List.len()
+            + 1, # newline
+    }
+
+count_bytes : Counts, Str -> Counts
+count_bytes = |counts, line|
+    { ..counts,
+        bytes: counts.bytes
+            + line.to_utf8().len()
+            + 1, # newline
+    }
+
+max_line_length : Counts, Str -> Counts
+max_line_length = |counts, line|
+    { ..counts,
+        max_line_length:
+            counts.max_line_length.max(List.len(Scalar.iter(line).collect())) + 1,
+    }
 
 # tests
 
@@ -260,3 +274,28 @@ expect Assert.true(is_whitespace(" "))
 expect Assert.false(is_whitespace("a"))
 
 expect Assert.equal(5, word_count("Mary had a little lamb"))
+
+expect Assert.equal(
+    1,
+    count_lines(Counts.{ file: "test"}, "Mary had a little lamb").lines
+)
+
+expect Assert.equal(
+    5,
+    count_words(Counts.{ file: "test"}, "Mary had a little lamb").words
+)
+
+expect Assert.equal(
+    23,
+    count_chars(Counts.{ file: "test"}, "Mary had a little lamb").chars
+)
+
+expect Assert.equal(
+    23,
+    count_bytes(Counts.{ file: "test"}, "Mary had a little lamb").bytes
+)
+
+expect Assert.equal(
+    23,
+    max_line_length(Counts.{ file: "test"}, "Mary had a little lamb").max_line_length
+)
