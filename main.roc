@@ -6,6 +6,7 @@ app [main!] {
     unicode: "https://github.com/roc-lang/unicode/releases/download/4.4.0/9qGDBYdjWTJFMhauxdUMpWHDQuzRd4E4E2dtBDHNffnS.tar.zst",
     tabulate: "https://github.com/OldIronHorse/tabulate/releases/download/0.1.3/BWLSMxwF1hvb5QFGjjT9oFosVoS7gkyFk9BL41TCvga5.tar.zst",
     sfmt: "https://github.com/OldIronHorse/sfmt/releases/download/0.0.6/8Z4MpMTvxHxjEYzkVuGSUT3zSdAYNHawQYoiNnhQkbkx.tar.zst",
+    assert: "https://github.com/OldIronHorse/roc-assert/releases/download/0.1.0/58wbaYneD6TU5fCCGhqvDSUey6VTqTNcaY263eHLT3T.tar.zst",
 }
 
 import cli.Stdout
@@ -22,7 +23,7 @@ import unicode.Scalar
 import unicode.Property
 import tabulate.Table
 import sfmt.Fmt
-import Assert
+import assert.Assert
 
 WordCountConfig := {
     words: Bool,
