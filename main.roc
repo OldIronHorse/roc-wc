@@ -6,7 +6,7 @@ app [main!] {
     unicode: "https://github.com/roc-lang/unicode/releases/download/4.4.0/9qGDBYdjWTJFMhauxdUMpWHDQuzRd4E4E2dtBDHNffnS.tar.zst",
     tabulate: "https://github.com/OldIronHorse/tabulate/releases/download/0.1.3/BWLSMxwF1hvb5QFGjjT9oFosVoS7gkyFk9BL41TCvga5.tar.zst",
     sfmt: "https://github.com/OldIronHorse/sfmt/releases/download/0.0.6/8Z4MpMTvxHxjEYzkVuGSUT3zSdAYNHawQYoiNnhQkbkx.tar.zst",
-    assert: "https://github.com/OldIronHorse/roc-assert/releases/download/0.1.0/58wbaYneD6TU5fCCGhqvDSUey6VTqTNcaY263eHLT3T.tar.zst",
+    river: "https://github.com/OldIronHorse/roc-river/releases/download/0.1.0/FswrJcXjaDg4GWxTzdxjYA1V4EHvqXVG3FgsAfUiAHaB.tar.zst",
 }
 
 import cli.Stdout
@@ -19,11 +19,19 @@ import weaver.Cli
 import weaver.Opt
 import weaver.Param
 import unicode.Word
-import unicode.Scalar
-import unicode.Property
 import tabulate.Table
 import sfmt.Fmt
-import assert.Assert
+import river.River
+import WordCount exposing [
+    is_whitespace,
+    Counts,
+    max_line_length,
+    count_bytes,
+    count_chars,
+    count_words,
+    count_lines,
+    word_count,
+]
 
 WordCountConfig := {
     words: Bool,
@@ -65,15 +73,6 @@ main! = |args| {
         Err(InvalidUsage(message)) =>
             Stderr.line!(message)
     }
-}
-
-Counts := {
-    file: Str,
-    lines: U64 ?? 0,
-    words: U64 ?? 0,
-    chars: U64 ?? 0,
-    bytes: U64 ?? 0,
-    max_line_length: U64 ?? 0,
 }
 
 display : List(Counts), WordCountConfig -> List(Str)
@@ -137,7 +136,7 @@ process! = |config| {
         .map(|(_, fn)| fn)
 
     do_stream! = |lines, name|
-        fold_try!(
+        River.fold_try!(
             lines,
             Counts.{ file: name },
             |acc, line|
@@ -162,11 +161,6 @@ process! = |config| {
     else
         do_files!(config.files, [])
 }
-
-is_whitespace = |text|
-    Scalar.iter(text)
-        .collect()
-        |> List.all(|c| Property.is_white_space(c.scalar))
 
 cli_parser : Cli.CliParser(WordCountConfig)
 cli_parser =
@@ -212,91 +206,3 @@ cli_parser =
             },
         ),
     )
-
-fold_try! : Stream(a), acc, (acc, a => Try(acc, _)) => Try(acc, _)
-fold_try! = |stream, acc, fn|
-    match stream.next!() {
-        One({item, rest}) =>
-            rest |> fold_try!(fn(acc, item)?, fn)
-        Skip({rest}) =>
-            rest |> fold_try!(acc, fn)
-        Done =>
-            Ok(acc)
-    }
-
-word_count = |text|
-    Scalar.iter(text)
-        .fold(
-            { count: 0, in_word: False },
-            |{ count, in_word }, c|
-                match (Property.is_white_space(c.scalar), in_word) {
-                    (True, _) => { count, in_word: False }
-                    (False, False) => { count: count + 1, in_word: True }
-                    (False, True) => { count, in_word: True }
-                }
-        ).count
-
-count_lines : Counts, Str -> Counts
-count_lines = |counts, _|
-    { ..counts, lines: counts.lines + 1 }
-
-count_words : Counts, Str -> Counts
-count_words = |counts, line|
-    { ..counts, words: counts.words + word_count(line) }
-
-count_chars : Counts, Str -> Counts
-count_chars = |counts, line|
-    { ..counts,
-        chars: counts.chars
-            + Scalar.iter(line)
-                .collect()
-                |> List.len()
-            + 1, # newline
-    }
-
-count_bytes : Counts, Str -> Counts
-count_bytes = |counts, line|
-    { ..counts,
-        bytes: counts.bytes
-            + line.to_utf8().len()
-            + 1, # newline
-    }
-
-max_line_length : Counts, Str -> Counts
-max_line_length = |counts, line|
-    { ..counts,
-        max_line_length:
-            counts.max_line_length.max(List.len(Scalar.iter(line).collect())) + 1,
-    }
-
-# tests
-
-expect Assert.true(is_whitespace(" "))
-expect Assert.false(is_whitespace("a"))
-
-expect Assert.equal(5, word_count("Mary had a little lamb"))
-
-expect Assert.equal(
-    1,
-    count_lines(Counts.{ file: "test"}, "Mary had a little lamb").lines
-)
-
-expect Assert.equal(
-    5,
-    count_words(Counts.{ file: "test"}, "Mary had a little lamb").words
-)
-
-expect Assert.equal(
-    23,
-    count_chars(Counts.{ file: "test"}, "Mary had a little lamb").chars
-)
-
-expect Assert.equal(
-    23,
-    count_bytes(Counts.{ file: "test"}, "Mary had a little lamb").bytes
-)
-
-expect Assert.equal(
-    23,
-    max_line_length(Counts.{ file: "test"}, "Mary had a little lamb").max_line_length
-)
