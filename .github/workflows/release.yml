@@ -1,0 +1,67 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_version:
+        description: Release version, for example 1.2.3 or 1.0.0-rc1
+        required: true
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+
+# Serialize release runs in one group; PR validation runs get per-ref groups
+# so they never cancel a queued release run.
+concurrency:
+  group: ${{ github.event_name == 'workflow_dispatch' && format('release-{0}', github.repository) || format('release-validate-{0}-{1}', github.repository, github.ref) }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      release_version: ${{ steps.validate.outputs.release_version }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: roc-lang/setup-roc@19c9da4f0158ca74c4ac27d8999c17b5c2739cbf
+        with:
+          version: 0.1.0
+
+      - id: validate
+        uses: roc-lang/release-package/actions/validate-release@main
+        with:
+          release_version: ${{ github.event_name == 'workflow_dispatch' && inputs.release_version || '' }}
+          dry_run: ${{ github.event_name != 'workflow_dispatch' }}
+          github_token: ${{ github.token }}
+
+      - run: roc test main.roc
+
+      - id: previous
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        uses: roc-lang/release-package/actions/resolve-previous-release@main
+        with:
+          github_token: ${{ github.token }}
+
+      - uses: roc-lang/release-package/actions/run-bump-check@main
+        with:
+          release_version: ${{ steps.validate.outputs.release_version }}
+          dry_run: ${{ github.event_name != 'workflow_dispatch' }}
+          previous_url: ${{ steps.previous.outputs.previous_url }}
+          bump_check: require
+          bump_entrypoint: package/main.roc
+
+      - run: mkdir dist
+      - run: roc build main.roc --output=dist/x64mac-roc-wc --target=x64mac
+      - run: roc build main.roc --output=dist/arm64mac-roc-wc --target=arm64mac
+      - run: roc build main.roc --output=dist/x64win-roc-wc --target=x64win
+      - run: roc build main.roc --output=dist/x64musl-roc-wc --target=x64musl
+      - run: roc build main.roc --output=dist/arm64musl-roc-wc --target=arm64musl
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-binaries
+          path: dist/*
